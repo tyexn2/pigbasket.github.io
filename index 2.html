@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>돼지 바구니 게임</title>
+<link href="https://fonts.googleapis.com/css2?family=Jua&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#fff1d6;--ink:#4a1d12;--panel:#ffffffcc;--red:#d9281c;--sky:#bfe3f5;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#2a1410;--ink:#ffe7c7;--panel:#3b1d17cc;--sky:#24384a}}
+:root[data-theme="dark"]{--bg:#2a1410;--ink:#ffe7c7;--panel:#3b1d17cc;--sky:#24384a}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font-family:"Jua","Apple SD Gothic Neo","Malgun Gothic","PingFang SC","Microsoft YaHei","Hiragino Sans","Yu Gothic",sans-serif;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;overflow:hidden;touch-action:none}
+.hud{display:flex;gap:18px;font-size:22px;width:min(92vw,480px);justify-content:space-between}
+.wrap{position:relative;width:min(92vw,480px);aspect-ratio:3/4;max-height:78vh;border:4px solid var(--ink);border-radius:18px;overflow:hidden;background:var(--sky)}
+canvas{width:100%;height:100%;display:block}
+.overlay{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;background:var(--panel);text-align:center;padding:20px}
+.overlay h1{margin:0;font-size:34px;font-weight:400;color:var(--red)}
+.overlay p{margin:0;font-size:17px;line-height:1.5}
+button{font:inherit;font-size:22px;background:var(--red);color:#fff;border:3px solid var(--ink);border-radius:14px;padding:8px 28px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--ink);outline-offset:3px}
+.hidden{display:none}
+.credit{font-size:15px;opacity:.75;margin:0}
+.alt{background:var(--panel);color:var(--ink)}
+.foot{display:flex;gap:12px;align-items:center}
+#lang{font:inherit;font-size:15px;background:var(--panel);color:var(--ink);border:2px solid var(--ink);border-radius:8px;padding:2px 6px}
+.mute{font-size:20px;padding:0 10px;border-width:2px;border-radius:10px;background:var(--panel);color:var(--ink)}
+</style>
+</head>
+<body>
+<div class="hud"><span>🐷 <b id="score">0</b><span id="unit"></span></span><span id="lives">❤️❤️❤️</span><span><span id="bestL"></span> <b id="best">0</b></span><button class="mute" id="mute" aria-label="소리 켜기/끄기">🔊</button></div>
+<div class="wrap">
+  <canvas id="c" width="480" height="640" aria-label="돼지 바구니 게임 화면"></canvas>
+  <div class="overlay" id="ov"></div>
+</div>
+<div class="foot"><p class="credit" id="credit"></p><select id="lang" aria-label="Language"><option value="ko">한국어</option><option value="en">English</option><option value="zh">中文</option><option value="ja">日本語</option><option value="es">Español</option><option value="de">Deutsch</option><option value="fr">Français</option></select></div>
+<script>
+const cv=document.getElementById('c'),ctx=cv.getContext('2d'),W=480,H=640;
+const ov=document.getElementById('ov');
+const elScore=document.getElementById('score'),elLives=document.getElementById('lives'),elBest=document.getElementById('best');
+let best=0;try{best=+localStorage.getItem('pigbest')||0}catch(e){}
+elBest.textContent=best;
+let pigs,parts,score,lives,basket,t,running=false,keys={},targetX=null,spawnT,speedMul;
+
+function pig(x,y,r,e,rot){
+  ctx.save();ctx.translate(x,y);ctx.rotate(rot||0);
+  const R='#d9281c',RD='#a91a12',Y='#ffc928',P='#f6b9a0',PD='#e08f78';
+  // ears
+  ctx.fillStyle=P;[-1,1].forEach(s=>{ctx.beginPath();ctx.ellipse(s*r*.78,-r*.7,r*.28,r*.34,s*.5,0,7);ctx.fill()});
+  // body
+  ctx.fillStyle=R;ctx.beginPath();ctx.ellipse(0,r*1.05,r*.8,r*.55,0,0,7);ctx.fill();
+  ctx.fillStyle=Y;ctx.beginPath();ctx.ellipse(0,r*1.05,r*.28,r*.2,0,0,7);ctx.fill();
+  // head
+  ctx.fillStyle=P;ctx.beginPath();ctx.arc(0,0,r,0,7);ctx.fill();
+  // hood
+  ctx.fillStyle=R;ctx.beginPath();ctx.arc(0,0,r*1.04,Math.PI*1.08,Math.PI*1.92);ctx.quadraticCurveTo(0,-r*.35,-r*.98,-r*.3);ctx.fill();
+  ctx.fillStyle=Y;[-1,1].forEach(s=>{ctx.beginPath();ctx.ellipse(s*r*.42,-r*.62,r*.26,r*.1,s*.35,0,7);ctx.fill()});
+  // snout
+  ctx.fillStyle=PD;ctx.beginPath();ctx.ellipse(0,r*.3,r*.34,r*.26,0,0,7);ctx.fill();
+  ctx.fillStyle=RD;[-1,1].forEach(s=>{ctx.beginPath();ctx.ellipse(s*r*.12,r*.3,r*.05,r*.08,0,0,7);ctx.fill()});
+  // eyes
+  const ex=r*.42,ey=-r*.12;ctx.fillStyle='#3a1a10';ctx.strokeStyle='#3a1a10';ctx.lineWidth=r*.07;ctx.lineCap='round';
+  if(e===0){[-1,1].forEach(s=>{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s*ex,ey,r*.16,0,7);ctx.fill();ctx.fillStyle='#3a1a10';ctx.beginPath();ctx.arc(s*ex,ey+r*.02,r*.09,0,7);ctx.fill()})}
+  else if(e===1){ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(-ex,ey,r*.16,0,7);ctx.fill();ctx.fillStyle='#3a1a10';ctx.beginPath();ctx.arc(-ex,ey+r*.02,r*.09,0,7);ctx.fill();ctx.beginPath();ctx.arc(ex,ey,r*.14,Math.PI*1.1,Math.PI*1.9);ctx.stroke()}
+  else if(e===2){[-1,1].forEach(s=>{ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(s*ex,ey,r*.16,0,7);ctx.fill();ctx.fillStyle='#3a1a10';ctx.beginPath();ctx.arc(s*ex-r*.04,ey-r*.03,r*.09,0,7);ctx.fill()});
+    ctx.fillStyle=R;ctx.beginPath();ctx.ellipse(r*.05,r*.62,r*.12,r*.2,0,0,7);ctx.fill()}
+  else{[-1,1].forEach(s=>{const g=ctx.createRadialGradient(s*ex,ey,0,s*ex,ey,r*.3);g.addColorStop(0,'#fff');g.addColorStop(.5,'#ffb066');g.addColorStop(1,'#ff4a1a00');ctx.fillStyle=g;ctx.beginPath();ctx.arc(s*ex,ey,r*.3,0,7);ctx.fill()});}
+  // mouth
+  ctx.strokeStyle='#3a1a10';ctx.lineWidth=r*.06;
+  if(e===3){ctx.fillStyle='#7a1a14';ctx.beginPath();ctx.arc(0,r*.52,r*.26,0,Math.PI);ctx.fill()}
+  else if(e!==2){ctx.beginPath();ctx.arc(0,r*.48,r*.24,.15*Math.PI,.85*Math.PI);ctx.stroke()}
+  ctx.restore();
+}
+
+function drawBasket(b,front){
+  const x=b.x,y=b.y,w=b.w,h=b.h;
+  if(!front){ctx.fillStyle='#7a4a22';ctx.beginPath();ctx.ellipse(x,y,w/2,12,0,0,7);ctx.fill();return}
+  ctx.fillStyle='#c98a4b';ctx.beginPath();ctx.moveTo(x-w/2,y);ctx.lineTo(x-w/2+16,y+h);ctx.lineTo(x+w/2-16,y+h);ctx.lineTo(x+w/2,y);ctx.ellipse(x,y,w/2,12,0,0,Math.PI);ctx.closePath();ctx.fill();
+  ctx.strokeStyle='#8a5a2b';ctx.lineWidth=2;
+  for(let i=1;i<5;i++){const yy=y+i*h/5;ctx.beginPath();ctx.moveTo(x-w/2+i*3.2,yy);ctx.lineTo(x+w/2-i*3.2,yy);ctx.stroke()}
+  for(let i=-4;i<=4;i++){ctx.beginPath();ctx.moveTo(x+i*w/10,y+8);ctx.lineTo(x+i*w/12,y+h);ctx.stroke()}
+  ctx.strokeStyle='#5a3414';ctx.lineWidth=5;ctx.beginPath();ctx.ellipse(x,y,w/2,12,0,0,Math.PI);ctx.stroke();
+}
+
+let ac=null,muted=false,bgmTimer=null,step=0,nextT=0;
+function initAudio(){if(!ac){try{ac=new (window.AudioContext||window.webkitAudioContext)()}catch(e){return}}if(ac.state==='suspended')ac.resume()}
+function tone(f,t0,d,type,vol){if(!ac)return;const o=ac.createOscillator(),g=ac.createGain();o.type=type;o.frequency.value=f;g.gain.setValueAtTime(0,t0);g.gain.linearRampToValueAtTime(vol,t0+.01);g.gain.exponentialRampToValueAtTime(.0001,t0+d);o.connect(g);g.connect(ac.destination);o.start(t0);o.stop(t0+d+.05)}
+function sfx(k){if(!ac||muted)return;const t=ac.currentTime;
+  if(k==='catch'){tone(660,t,.12,'square',.1);tone(990,t+.07,.18,'square',.1)}
+  else if(k==='miss'){tone(300,t,.15,'sawtooth',.1);tone(200,t+.12,.25,'sawtooth',.1)}
+  else if(k==='over'){[392,330,262,196].forEach((f,i)=>tone(f,t+i*.2,.3,'triangle',.2))}}
+const mel=[523,659,784,659,880,784,659,587,523,659,784,880,784,659,587,0],bass=[131,131,175,175,196,196,131,131];
+function bgmTick(){if(!ac)return;while(nextT<ac.currentTime+.3){if(!muted&&running){const m=mel[step%16];if(m)tone(m,nextT,.2,'triangle',.07);if(step%2===0)tone(bass[(step>>1)%8],nextT,.3,'sine',.1)}nextT+=.18;step++}}
+function bgmStart(){initAudio();if(!ac)return;step=0;nextT=ac.currentTime+.1;clearInterval(bgmTimer);bgmTimer=setInterval(bgmTick,100)}
+function bgmStop(){clearInterval(bgmTimer)}
+function reset(){pigs=[];parts=[];score=0;lives=3;t=0;spawnT=0;speedMul=1;basket={x:W/2,y:H-92,w:130,h:62};targetX=null;upd()}
+function upd(){elScore.textContent=score;elLives.textContent='❤️'.repeat(Math.max(lives,0))+'🖤'.repeat(3-Math.max(lives,0))}
+function spawn(){const r=26+Math.random()*8;pigs.push({x:r+Math.random()*(W-2*r),y:-r*2,r,e:Math.floor(Math.random()*4),vy:(2.2+Math.random()*1.6)*speedMul,rot:0,vr:(Math.random()-.5)*.06})}
+function burst(x,y){for(let i=0;i<10;i++)parts.push({x,y,vx:(Math.random()-.5)*6,vy:-Math.random()*5,l:30,c:Math.random()<.5?'#ffc928':'#d9281c'})}
+
+function loop(){
+  if(!running)return;
+  t++;
+  if(keys.ArrowLeft||keys.a)basket.x-=8;if(keys.ArrowRight||keys.d)basket.x+=8;
+  if(targetX!==null)basket.x+=(targetX-basket.x)*.35;
+  basket.x=Math.max(basket.w/2,Math.min(W-basket.w/2,basket.x));
+  spawnT--;if(spawnT<=0){spawn();spawnT=Math.max(22,70-score*1.2)}
+  speedMul=1+score*.02;
+  for(let i=pigs.length-1;i>=0;i--){
+    const p=pigs[i];p.y+=p.vy;p.rot+=p.vr;
+    const bottom=p.y+p.r*1.5;
+    if(bottom>=basket.y&&bottom<basket.y+22&&Math.abs(p.x-basket.x)<basket.w/2+p.r*.3){pigs.splice(i,1);score++;burst(p.x,basket.y);sfx('catch');upd();continue}
+    if(p.y>H+60){pigs.splice(i,1);lives--;upd();if(lives<=0){end();return}sfx('miss');}
+  }
+  parts.forEach(q=>{q.x+=q.vx;q.y+=q.vy;q.vy+=.3;q.l--});parts=parts.filter(q=>q.l>0);
+  draw();requestAnimationFrame(loop);
+}
+function draw(){
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,getComputedStyle(document.documentElement).getPropertyValue('--sky')||'#bfe3f5');g.addColorStop(1,'#a8d98a');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#7fc063';ctx.fillRect(0,H-40,W,40);
+  drawBasket(basket,false);
+  pigs.forEach(p=>pig(p.x,p.y,p.r,p.e,p.rot));
+  drawBasket(basket,true);
+  parts.forEach(q=>{ctx.fillStyle=q.c;ctx.globalAlpha=q.l/30;ctx.fillRect(q.x,q.y,6,6)});ctx.globalAlpha=1;
+}
+function end(){
+  running=false;bgmStop();sfx('over');draw();
+  if(score>best){best=score;elBest.textContent=best;try{localStorage.setItem('pigbest',best)}catch(e){}}
+  ovMode='over';renderOv();
+  ov.classList.remove('hidden');document.getElementById('go').onclick=start;
+}
+function start(){reset();initAudio();bgmStart();ov.classList.add('hidden');running=true;requestAnimationFrame(loop)}
+const L={
+ko:{title:'돼지 바구니 게임',how1:'하늘에서 떨어지는 빨간 후드 돼지들을<br>바구니로 받아 담으세요!<br>3마리를 놓치면 끝납니다.',how2:'마우스·터치로 움직이거나 ← → 키를 사용하세요.',start:'시작하기',over:'게임 끝!',caught:'바구니에 담은 돼지',best:'최고 기록',again:'다시 하기',unit:'마리',bestL:'최고',credit:'출처 : 고현지 머리속',mute:'소리 켜기/끄기'},
+en:{title:'Pig Basket Game',how1:'Catch the falling pigs in red hoods<br>with your basket!<br>Miss 3 and it’s game over.',how2:'Move with mouse or touch, or use the ← → keys.',start:'Start',over:'Game Over!',caught:'Pigs caught',best:'Best',again:'Play again',unit:'',bestL:'Best',credit:'Source: inside 고현지’s head',mute:'Toggle sound'},
+zh:{title:'小猪接篮子游戏',how1:'用篮子接住从天而降的<br>红色头套小猪吧！<br>漏掉3只就结束了。',how2:'用鼠标或触摸移动，也可以按 ← → 键。',start:'开始',over:'游戏结束！',caught:'接住的小猪',best:'最高纪录',again:'再玩一次',unit:'只',bestL:'最高',credit:'出处：고현지的脑子里',mute:'开关声音'},
+ja:{title:'ブタさんバスケットゲーム',how1:'空から落ちてくる赤いフードのブタを<br>バスケットでキャッチしよう！<br>3匹逃すとゲームオーバーです。',how2:'マウスやタッチで動かすか、← → キーを使ってね。',start:'スタート',over:'ゲームオーバー！',caught:'キャッチしたブタ',best:'ベスト',again:'もう一度',unit:'匹',bestL:'ベスト',credit:'出典：고현지の頭の中',mute:'サウンド切替'},
+es:{title:'Juego de la cesta de cerditos',how1:'¡Atrapa con tu cesta a los cerditos<br>de capucha roja que caen del cielo!<br>Si fallas 3, se acabó.',how2:'Muévete con el ratón o el dedo, o usa las teclas ← →.',start:'Empezar',over:'¡Fin del juego!',caught:'Cerditos atrapados',best:'Récord',again:'Jugar otra vez',unit:'',bestL:'Récord',credit:'Fuente: la cabeza de 고현지',mute:'Activar/desactivar sonido'},
+de:{title:'Schweinchen-Korb-Spiel',how1:'Fange die vom Himmel fallenden Schweinchen<br>mit der roten Kapuze im Korb auf!<br>Nach 3 verpassten ist Schluss.',how2:'Steuere mit Maus oder Touch oder nutze die Tasten ← →.',start:'Start',over:'Spiel vorbei!',caught:'Gefangene Schweinchen',best:'Rekord',again:'Nochmal spielen',unit:'',bestL:'Rekord',credit:'Quelle: im Kopf von 고현지',mute:'Ton an/aus'},
+fr:{title:'Jeu du panier de cochons',how1:'Rattrape avec ton panier les cochons<br>à capuche rouge qui tombent du ciel !<br>Après 3 ratés, c’est fini.',how2:'Déplace-toi à la souris ou au doigt, ou utilise les touches ← →.',start:'Commencer',over:'Partie terminée !',caught:'Cochons attrapés',best:'Record',again:'Rejouer',unit:'',bestL:'Record',credit:'Source : dans la tête de 고현지',mute:'Activer/couper le son'}};
+const HOME={ko:'홈으로',en:'Home',zh:'返回首页',ja:'ホームへ',es:'Inicio',de:'Startseite',fr:'Accueil'};
+let lang='ko',ovMode='start';
+try{const sv=localStorage.getItem('piglang');if(sv&&L[sv])lang=sv;else{const nl=(navigator.language||'ko').slice(0,2);if(L[nl])lang=nl}}catch(e){}
+function renderOv(){const s=L[lang];
+  if(ovMode==='start')ov.innerHTML='<h1>'+s.title+'</h1><p>'+s.how1+'</p><p>'+s.how2+'</p><button id="go">'+s.start+'</button>';
+  else ov.innerHTML='<h1>'+s.over+'</h1><p>'+s.caught+': <b>'+score+'</b>'+s.unit+'<br>'+s.best+': '+best+s.unit+'</p><button id="go">'+s.again+'</button><button id="home" class="alt">'+HOME[lang]+'</button>';
+  document.getElementById('go').onclick=start;const hb=document.getElementById('home');if(hb)hb.onclick=function(){ovMode='start';reset();draw();renderOv()}}
+function applyLang(){const s=L[lang];document.documentElement.lang=lang;document.title=s.title;
+  document.getElementById('unit').textContent=s.unit;document.getElementById('bestL').textContent=s.bestL;
+  document.getElementById('credit').textContent=s.credit;document.getElementById('mute').setAttribute('aria-label',s.mute);
+  cv.setAttribute('aria-label',s.title);document.getElementById('lang').value=lang;
+  if(!running)renderOv()}
+document.getElementById('lang').onchange=function(){lang=this.value;try{localStorage.setItem('piglang',lang)}catch(e){}applyLang()};
+applyLang();
+document.getElementById('mute').onclick=function(){muted=!muted;this.textContent=muted?'🔇':'🔊'};
+function setX(ev){const r=cv.getBoundingClientRect();const cx=(ev.touches?ev.touches[0].clientX:ev.clientX);targetX=(cx-r.left)/r.width*W}
+cv.addEventListener('mousemove',setX);
+cv.addEventListener('touchstart',e=>{setX(e)},{passive:true});
+cv.addEventListener('touchmove',e=>{e.preventDefault();setX(e)},{passive:false});
+addEventListener('keydown',e=>{keys[e.key]=true;targetX=null});
+addEventListener('keyup',e=>{keys[e.key]=false});
+reset();draw();
+</script>
+</body>
+</html>
